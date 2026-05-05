@@ -1,0 +1,62 @@
+services:
+  gateway:
+    build: .
+    ports:
+      - "8080:8080"
+    environment:
+      REDIS_HOST: redis
+      REDIS_PORT: "6379"
+      REDIS_PASSWORD: "${REDIS_PASSWORD:-changeme}"
+      REDIS_TIMEOUT_MS: "1000"
+      REDIS_POOL_SIZE: "100"
+      REDIS_POOL_IDLE_MS: "10000"
+      RATELIMIT_WINDOW_MS: "60000"
+      DEFAULT_RPM: "60"
+      DEFAULT_TPM: "100000"
+      DEFAULT_DAILY_COST_USD: "10.0"
+      MODEL_PRICING_JSON: >-
+        {"gpt-4o":{"input":0.0025,"output":0.01},
+         "gpt-4o-mini":{"input":0.00015,"output":0.0006},
+         "claude-sonnet-4-6":{"input":0.003,"output":0.015}}
+      USER_LIMITS_JSON: "{}"
+      ADMIN_TOKEN: "${ADMIN_TOKEN:-}"
+      CB_FAILURE_THRESHOLD: "5"
+      CB_SUCCESS_THRESHOLD: "2"
+      CB_OPEN_DURATION_S: "30"
+      CB_WINDOW_S: "60"
+    depends_on:
+      redis:
+        condition: service_healthy
+    restart: unless-stopped
+
+  redis:
+    image: redis:7.2-alpine
+    command: >
+      redis-server
+      --requirepass ${REDIS_PASSWORD:-changeme}
+      --save ""
+      --appendonly no
+    healthcheck:
+      test: ["CMD", "redis-cli", "-a", "${REDIS_PASSWORD:-changeme}", "ping"]
+      interval: 2s
+      timeout: 3s
+      retries: 10
+    restart: unless-stopped
+
+  prometheus:
+    image: prom/prometheus:latest
+    volumes:
+      - ./prometheus.yml:/etc/prometheus/prometheus.yml
+    ports:
+      - "9090:9090"
+    depends_on:
+      - gateway
+
+  grafana:
+    image: grafana/grafana:latest
+    ports:
+      - "3000:3000"
+    environment:
+      GF_SECURITY_ADMIN_PASSWORD: admin
+    depends_on:
+      - prometheus
